@@ -21,6 +21,11 @@ jobs:
       - name: Clone dArkOS kernel (southoz/linux odroidgoA-4.4.y)
         run: git clone --depth 1 --branch odroidgoA-4.4.y https://github.com/southoz/linux.git ksrc
 
+      - name: Patch dtc lexer (fix yylloc multiple definition with bison 3 / gcc 10+)
+        run: |
+          sed -i 's/YYLTYPE yylloc;/extern YYLTYPE yylloc;/' ksrc/scripts/dtc/dtc-lexer.lex.c || true
+          grep -c "extern YYLTYPE yylloc;" ksrc/scripts/dtc/dtc-lexer.lex.c || echo "WARNING: yylloc patch did not apply"
+
       - name: Prepare kernel config
         run: |
           cd ksrc
