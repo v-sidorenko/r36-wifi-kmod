@@ -1,0 +1,62 @@
+name: build-8723du
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bc bison flex perl git
+
+      - name: Toolchain info
+        run: |
+          uname -m
+          gcc --version | head -1
+
+      - name: Clone dArkOS kernel (southoz/linux odroidgoA-4.4.y)
+        run: git clone --depth 1 --branch odroidgoA-4.4.y https://github.com/southoz/linux.git ksrc
+
+      - name: Prepare kernel config
+        run: |
+          cd ksrc
+          cp arch/arm64/configs/odroidgoa_defconfig .config
+          ./scripts/config --file .config -d MODVERSIONS -e MODULE_UNLOAD -e SMP -e WLAN -e WIRELESS -e CFG80211
+          make ARCH=arm64 olddefconfig
+          echo "--- key options ---"
+          grep -E '^CONFIG_(SMP|MODULE_UNLOAD|MODVERSIONS|CFG80211|MAC80211|WLAN)=' .config || true
+          grep -E '^CONFIG_(RTW|RTL|8188|8723)' .config || true
+
+      - name: make modules_prepare
+        run: |
+          make -C ksrc ARCH=arm64 modules_prepare KCFLAGS=-fcommon || \
+          make -C ksrc ARCH=arm64 prepare scripts KCFLAGS=-fcommon
+
+      - name: Clone RTL8723DU vendor driver (Airisi/RTL8723DU_WiFi_linux)
+        run: git clone --depth 1 https://github.com/Airisi/RTL8723DU_WiFi_linux.git drv
+
+      - name: Build 8723du.ko
+        run: |
+          cd drv
+          make ARCH=arm64 KSRC="$GITHUB_WORKSPACE/ksrc" modules USER_EXTRA_CFLAGS="-fcommon"
+
+      - name: Sanity checks
+        run: |
+          ls -la drv/8723du.ko
+          echo "--- d723 alias present? ---"
+          grep -ac "usb:v0BDApD723d" drv/8723du.ko || echo "NO d723 MODALIAS!"
+          echo "--- vermagic ---"
+          grep -a "vermagic=" drv/8723du.ko | tr '\0' '\n' | head -2
+          echo "--- driver banner ---"
+          strings drv/8723du.ko | grep -E "^8723du" | head -3 || true
+
+      - name: Upload module
+        uses: actions/upload-artifact@v4
+        with:
+          name: 8723du-kmod
+          path: drv/8723du.ko
+          if-no-files-found: error
