@@ -57,7 +57,7 @@ jobs:
       - name: Build 8723du.ko
         run: |
           cd drv
-          make ARCH=arm64 KSRC="$GITHUB_WORKSPACE/ksrc" modules USER_EXTRA_CFLAGS="-fcommon -w"
+          make ARCH=arm64 KSRC="$GITHUB_WORKSPACE/ksrc" modules USER_EXTRA_CFLAGS="-w"
 
       - name: Sanity checks
         run: |
@@ -65,9 +65,9 @@ jobs:
           echo "--- d723 alias present? ---"
           grep -ac "usb:v0BDApD723d" drv/8723du.ko || echo "NO d723 MODALIAS!"
           echo "--- vermagic ---"
-          grep -a "vermagic=" drv/8723du.ko | tr '\0' '\n' | head -2
-          echo "--- driver banner ---"
-          strings drv/8723du.ko | grep -E "^8723du" | head -3 || true
+          strings drv/8723du.ko | grep "vermagic=" | head -1
+          echo "--- COMMON symbols (must be 0, kernel rejects them) ---"
+          nm drv/8723du.ko 2>/dev/null | grep -c ' C ' || true
 
       - name: Upload module
         uses: actions/upload-artifact@v4
