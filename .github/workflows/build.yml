@@ -31,11 +31,12 @@ jobs:
         run: |
           cd ksrc
           cp arch/arm64/configs/odroidgoa_defconfig .config
-          ./scripts/config --file .config -d MODVERSIONS -e MODULE_UNLOAD -e SMP -e WLAN -e WIRELESS -e CFG80211
+          ./scripts/config --file .config -d MODVERSIONS -e MODULE_UNLOAD -e SMP -e WLAN -e WIRELESS -e CFG80211 -d FUNCTION_TRACER -d FUNCTION_GRAPH_TRACER -d DYNAMIC_FTRACE -d FTRACE_MCOUNT_RECORD
           make ARCH=arm64 olddefconfig
           echo "--- key options ---"
           grep -E '^CONFIG_(SMP|MODULE_UNLOAD|MODVERSIONS|CFG80211|MAC80211|WLAN)=' .config || true
-          grep -E '^CONFIG_(RTW|RTL|8188|8723)' .config || true
+          echo "--- ftrace must be off (module gets -pg otherwise -> unknown _mcount) ---"
+          grep -E '^CONFIG_(FUNCTION_TRACER|FUNCTION_GRAPH_TRACER|DYNAMIC_FTRACE|FTRACE_MCOUNT_RECORD)=' .config || echo "ftrace options all disabled: OK"
 
       - name: make modules_prepare
         run: |
