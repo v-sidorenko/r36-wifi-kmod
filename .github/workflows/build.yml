@@ -23,8 +23,9 @@ jobs:
 
       - name: Patch dtc lexer (fix yylloc multiple definition with bison 3 / gcc 10+)
         run: |
-          sed -i 's/YYLTYPE yylloc;/extern YYLTYPE yylloc;/' ksrc/scripts/dtc/dtc-lexer.lex.c || true
-          grep -c "extern YYLTYPE yylloc;" ksrc/scripts/dtc/dtc-lexer.lex.c || echo "WARNING: yylloc patch did not apply"
+          sed -i 's/YYLTYPE yylloc;/extern YYLTYPE yylloc;/' ksrc/scripts/dtc/dtc-lexer.lex.c_shipped ksrc/scripts/dtc/dtc-lexer.l || true
+          echo "--- patched lines ---"
+          grep -rn "extern YYLTYPE yylloc;" ksrc/scripts/dtc/ || echo "WARNING: yylloc patch did not apply"
 
       - name: Prepare kernel config
         run: |
