@@ -39,7 +39,7 @@ jobs:
         run: |
           cd ksrc
           cp arch/arm64/configs/odroidgoa_defconfig .config
-          ./scripts/config --file .config -d MODVERSIONS -e MODULE_UNLOAD -e SMP -e WLAN -e WIRELESS -e CFG80211 -d FUNCTION_TRACER -d FUNCTION_GRAPH_TRACER -d DYNAMIC_FTRACE -d FTRACE_MCOUNT_RECORD -d LOCALVERSION_AUTO -e IKCONFIG -e IKCONFIG_PROC -e KALLSYMS -e DEBUG_INFO_NONE
+          ./scripts/config --file .config -d MODVERSIONS -e MODULE_UNLOAD -e SMP -e WLAN -e WIRELESS -e CFG80211 -d FUNCTION_TRACER -d FUNCTION_GRAPH_TRACER -d DYNAMIC_FTRACE -d FTRACE_MCOUNT_RECORD -d LOCALVERSION_AUTO -e IKCONFIG -e IKCONFIG_PROC -e KALLSYMS -d ESP8089 -d DEBUG_INFO
           make ARCH=arm64 olddefconfig
           echo "--- key options ---"
           grep -E '^CONFIG_(SMP|MODULE_UNLOAD|MODVERSIONS|CFG80211|MAC80211|WLAN)=' .config || true
