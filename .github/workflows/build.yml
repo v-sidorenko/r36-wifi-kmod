@@ -55,6 +55,11 @@ jobs:
       - name: Clone RTL8723DU vendor driver (Airisi/RTL8723DU_WiFi_linux)
         run: git clone --depth 1 https://github.com/Airisi/RTL8723DU_WiFi_linux.git drv
 
+      - name: Disable BT-COEXIST (BT half of chip dead -> coex wedges association)
+        run: |
+          sed -i 's/^CONFIG_BT_COEXIST = y/CONFIG_BT_COEXIST = n/' drv/Makefile
+          grep -n 'CONFIG_BT_COEXIST' drv/Makefile | head -3
+
       - name: Build 8723du.ko
         run: |
           cd drv
