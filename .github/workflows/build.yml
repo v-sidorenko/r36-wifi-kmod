@@ -26,6 +26,14 @@ jobs:
           sed -i 's/YYLTYPE yylloc;/extern YYLTYPE yylloc;/' ksrc/scripts/dtc/dtc-lexer.lex.c_shipped ksrc/scripts/dtc/dtc-lexer.l || true
           echo "--- patched lines ---"
           grep -rn "extern YYLTYPE yylloc;" ksrc/scripts/dtc/ || echo "WARNING: yylloc patch did not apply"
+      - name: Neutralize gcc-wrapper.py warning gate
+        run: |
+          cat > ksrc/scripts/gcc-wrapper.py <<'EOF'
+          #!/usr/bin/env python
+          import subprocess, sys
+          sys.exit(subprocess.call(sys.argv[1:]))
+          EOF
+          head -4 ksrc/scripts/gcc-wrapper.py
 
       - name: Prepare kernel config
         run: |
@@ -50,14 +58,6 @@ jobs:
           make -C ksrc ARCH=arm64 modules_prepare KCFLAGS=-fcommon || \
           make -C ksrc ARCH=arm64 prepare scripts KCFLAGS=-fcommon
 
-      - name: Neutralize gcc-wrapper.py warning gate
-        run: |
-          cat > ksrc/scripts/gcc-wrapper.py <<'EOF'
-          #!/usr/bin/env python
-          import subprocess, sys
-          sys.exit(subprocess.call(sys.argv[1:]))
-          EOF
-          head -4 ksrc/scripts/gcc-wrapper.py
 
       - name: Clone RTL8723DU vendor driver (Airisi/RTL8723DU_WiFi_linux)
         run: git clone --depth 1 https://github.com/Airisi/RTL8723DU_WiFi_linux.git drv
