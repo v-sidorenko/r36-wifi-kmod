@@ -6,7 +6,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - name: Install build deps
         run: |
@@ -31,12 +31,19 @@ jobs:
         run: |
           cd ksrc
           cp arch/arm64/configs/odroidgoa_defconfig .config
-          ./scripts/config --file .config -d MODVERSIONS -e MODULE_UNLOAD -e SMP -e WLAN -e WIRELESS -e CFG80211 -d FUNCTION_TRACER -d FUNCTION_GRAPH_TRACER -d DYNAMIC_FTRACE -d FTRACE_MCOUNT_RECORD
+          ./scripts/config --file .config -d MODVERSIONS -e MODULE_UNLOAD -e SMP -e WLAN -e WIRELESS -e CFG80211 -d FUNCTION_TRACER -d FUNCTION_GRAPH_TRACER -d DYNAMIC_FTRACE -d FTRACE_MCOUNT_RECORD -d LOCALVERSION_AUTO -e IKCONFIG -e IKCONFIG_PROC -e KALLSYMS -e DEBUG_INFO_NONE
           make ARCH=arm64 olddefconfig
           echo "--- key options ---"
           grep -E '^CONFIG_(SMP|MODULE_UNLOAD|MODVERSIONS|CFG80211|MAC80211|WLAN)=' .config || true
           echo "--- ftrace must be off (module gets -pg otherwise -> unknown _mcount) ---"
           grep -E '^CONFIG_(FUNCTION_TRACER|FUNCTION_GRAPH_TRACER|DYNAMIC_FTRACE|FTRACE_MCOUNT_RECORD)=' .config || echo "ftrace options all disabled: OK"
+          echo "--- release ---"
+          make ARCH=arm64 kernelrelease | tail -1
+
+      - name: Build kernel Image (self-consistent swap candidate)
+        run: |
+          make -C ksrc ARCH=arm64 Image KCFLAGS=-fcommon -j$(nproc)
+          ls -la ksrc/arch/arm64/boot/Image
 
       - name: make modules_prepare
         run: |
@@ -80,4 +87,11 @@ jobs:
         with:
           name: 8723du-kmod
           path: drv/8723du.ko
+          if-no-files-found: error
+
+      - name: Upload kernel Image
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-Image-4.4.189
+          path: ksrc/arch/arm64/boot/Image
           if-no-files-found: error
