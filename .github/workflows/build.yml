@@ -62,10 +62,11 @@ jobs:
       - name: Clone RTL8723DU vendor driver (Airisi/RTL8723DU_WiFi_linux)
         run: git clone --depth 1 https://github.com/Airisi/RTL8723DU_WiFi_linux.git drv
 
-      - name: Disable BT-COEXIST (BT half of chip dead -> coex wedges association)
+      - name: KMOD-FIX skip _set_workitem in rtw_xmit_queue_clear (kernel OOPS site on 4.4.189)
         run: |
-          sed -i 's/^CONFIG_BT_COEXIST = y/CONFIG_BT_COEXIST = n/' drv/Makefile
-          grep -n 'CONFIG_BT_COEXIST' drv/Makefile | head -3
+          sed -i 's/^\([[:space:]]*\)_set_workitem(&sta->tx_q_work);/\1\/* KMOD-FIX: skipped, OOPS site on dArkOS 4.4.189 *\//' drv/core/rtw_xmit.c
+          echo "--- patched line ---"
+          grep -n 'KMOD-FIX' drv/core/rtw_xmit.c || echo "WARNING: patch did not apply"
 
       - name: Build 8723du.ko
         run: |
