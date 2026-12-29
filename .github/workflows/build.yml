@@ -39,10 +39,14 @@ jobs:
         run: |
           cd ksrc
           cp arch/arm64/configs/odroidgoa_defconfig .config
-          ./scripts/config --file .config -d MODVERSIONS -e MODULE_UNLOAD -e SMP -e WLAN -e WIRELESS -e CFG80211 -d FUNCTION_TRACER -d FUNCTION_GRAPH_TRACER -d DYNAMIC_FTRACE -d FTRACE_MCOUNT_RECORD -d LOCALVERSION_AUTO -e IKCONFIG -e IKCONFIG_PROC -e KALLSYMS -d ESP8089 -d DEBUG_INFO
+          ./scripts/config --file .config -d MODVERSIONS -e MODULE_UNLOAD -e SMP -e WLAN -e WIRELESS -e CFG80211 -d FUNCTION_TRACER -d FUNCTION_GRAPH_TRACER -d DYNAMIC_FTRACE -d FTRACE_MCOUNT_RECORD -d LOCALVERSION_AUTO -e IKCONFIG -e IKCONFIG_PROC -e KALLSYMS -d ESP8089 -d DEBUG_INFO --set-val NR_CPUS 4
           make ARCH=arm64 olddefconfig
           echo "--- key options ---"
-          grep -E '^CONFIG_(SMP|MODULE_UNLOAD|MODVERSIONS|CFG80211|MAC80211|WLAN)=' .config || true
+          grep -E '^CONFIG_(SMP|NR_CPUS|HZ|MODULE_UNLOAD|MODVERSIONS|CFG80211|MAC80211|WLAN)=' .config || true
+          # NR_CPUS must be 4: it is baked into the module as WORK_CPU_UNBOUND (queue_work_on arg).
+          # Stock dArkOS kernel #62 has NR_CPUS=4 (__queue_work: cmp w0,#4); defconfig's 8 made
+          # the kernel read __per_cpu_offset[8] out of bounds -> kernel OOPS on every schedule_work().
+          grep -q '^CONFIG_NR_CPUS=4$' .config || { echo "FATAL: NR_CPUS != 4"; exit 1; }
           echo "--- ftrace must be off (module gets -pg otherwise -> unknown _mcount) ---"
           grep -E '^CONFIG_(FUNCTION_TRACER|FUNCTION_GRAPH_TRACER|DYNAMIC_FTRACE|FTRACE_MCOUNT_RECORD)=' .config || echo "ftrace options all disabled: OK"
           echo "--- release ---"
@@ -62,11 +66,9 @@ jobs:
       - name: Clone RTL8723DU vendor driver (Airisi/RTL8723DU_WiFi_linux)
         run: git clone --depth 1 https://github.com/Airisi/RTL8723DU_WiFi_linux.git drv
 
-      - name: KMOD-FIX skip _set_workitem in rtw_xmit_queue_clear (kernel OOPS site on 4.4.189)
+      - name: Vendor source must be pristine (no KMOD-FIX; root cause was CONFIG_NR_CPUS)
         run: |
-          sed -i 's/^\([[:space:]]*\)_set_workitem(&sta->tx_q_work);/\1\/* KMOD-FIX: skipped, OOPS site on dArkOS 4.4.189 *\//' drv/core/rtw_xmit.c
-          echo "--- patched line ---"
-          grep -n 'KMOD-FIX' drv/core/rtw_xmit.c || echo "WARNING: patch did not apply"
+          grep -n '_set_workitem(&sta->tx_q_work);' drv/core/rtw_xmit.c || { echo "FATAL: vendor _set_workitem missing"; exit 1; }
 
       - name: Build 8723du.ko
         run: |
@@ -82,6 +84,10 @@ jobs:
           strings drv/8723du.ko | grep "vermagic=" | head -1
           echo "--- COMMON symbols (must be 0, kernel rejects them) ---"
           nm drv/8723du.ko 2>/dev/null | grep -c ' C ' || true
+          echo "--- WORK_CPU_UNBOUND baked into module (must be mov w0,#4 = stock NR_CPUS) ---"
+          objdump -d drv/8723du.ko | grep -B1 '<queue_work_on>' | grep -E 'mov[[:space:]]+w0, #4' | sort | uniq -c
+          objdump -d drv/8723du.ko | grep -B1 '<queue_work_on>' | grep -qE 'mov[[:space:]]+w0, #8' && { echo "FATAL: WORK_CPU_UNBOUND=8 (NR_CPUS mismatch)"; exit 1; }
+          echo "WORK_CPU_UNBOUND=4: OK"
 
       - name: Upload module
         uses: actions/upload-artifact@v4
