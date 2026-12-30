@@ -75,7 +75,7 @@ jobs:
           cd drv
           make ARCH=arm64 KSRC="$GITHUB_WORKSPACE/ksrc" modules USER_EXTRA_CFLAGS="-w"
 
-      - name: Build patched btrtl.ko (upstream fix cf0d9a705d81: fw over 32K download, RTL8723D)
+      - name: Build patched btrtl.ko (upstream fix cf0d9a705d81 - fw over 32K download, RTL8723D)
         run: |
           # Stock 4.4.189 btrtl sends fragment index 0x80 for fw > 32K, which the ROM takes as
           # "data end" -> "command 0xfc20 tx timeout" on rtl8723d_fw.bin (33266 bytes).
