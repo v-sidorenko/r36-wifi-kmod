@@ -75,6 +75,23 @@ jobs:
           cd drv
           make ARCH=arm64 KSRC="$GITHUB_WORKSPACE/ksrc" modules USER_EXTRA_CFLAGS="-w"
 
+      - name: Build patched btrtl.ko (upstream fix cf0d9a705d81: fw over 32K download, RTL8723D)
+        run: |
+          # Stock 4.4.189 btrtl sends fragment index 0x80 for fw > 32K, which the ROM takes as
+          # "data end" -> "command 0xfc20 tx timeout" on rtl8723d_fw.bin (33266 bytes).
+          mkdir -p btdrv
+          cp ksrc/drivers/bluetooth/btrtl.c ksrc/drivers/bluetooth/btrtl.h btdrv/
+          cd btdrv
+          printf 'obj-m += btrtl.o\nccflags-y += -w\n' > Makefile
+          sed -i 's/^\([[:space:]]*\)dl_cmd->index = i;/\1if (i > 0x7f)\n\1\tdl_cmd->index = (i \& 0x7f) + 1;\n\1else\n\1\tdl_cmd->index = i;\n/' btrtl.c
+          echo "--- patched fragment ---"
+          grep -n -A6 'if (i > 0x7f)' btrtl.c || { echo "FATAL: btrtl patch did not apply"; exit 1; }
+          make -C "$GITHUB_WORKSPACE/ksrc" ARCH=arm64 M="$PWD" modules
+          ls -la btrtl.ko
+          strings btrtl.ko | grep vermagic=
+          nm btrtl.ko | grep ' C ' && { echo "FATAL: COMMON symbols"; exit 1; } || echo "COMMON: 0"
+          nm btrtl.ko | grep -q ' T btrtl_setup_realtek' && echo "btrtl_setup_realtek exported: OK"
+
       - name: Sanity checks
         run: |
           ls -la drv/8723du.ko
@@ -94,6 +111,13 @@ jobs:
         with:
           name: 8723du-kmod
           path: drv/8723du.ko
+          if-no-files-found: error
+
+      - name: Upload btrtl module
+        uses: actions/upload-artifact@v4
+        with:
+          name: btrtl-kmod
+          path: btdrv/btrtl.ko
           if-no-files-found: error
 
       - name: Upload kernel Image
