@@ -80,7 +80,10 @@ jobs:
           # The author's kernel config differs from odroidgoa_defconfig: kmem_cache_alloc_trace and
           # __dynamic_pr_debug are NOT exported by the stock image -> a defconfig-built btrtl.ko cannot load.
           cd ksrc
-          ./scripts/config --file .config -d TRACING -d DYNAMIC_DEBUG
+          # EVENT_TRACING (and friends) 'select TRACING', so they must go too
+          ./scripts/config --file .config -d TRACING -d EVENT_TRACING -d CONTEXT_SWITCH_TRACER \
+              -d FTRACE -d FUNCTION_TRACER -d FUNCTION_GRAPH_TRACER -d DYNAMIC_FTRACE -d FTRACE_MCOUNT_RECORD \
+              -d STACK_TRACER -d IRQSOFF_TRACER -d SCHED_TRACER -d DYNAMIC_DEBUG
           make ARCH=arm64 olddefconfig
           grep -E '^CONFIG_(TRACING|DYNAMIC_DEBUG)=' .config && { echo "FATAL: still enabled"; exit 1; } || echo "TRACING/DYNAMIC_DEBUG off: OK"
           make ARCH=arm64 modules_prepare KCFLAGS=-fcommon
