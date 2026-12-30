@@ -75,6 +75,16 @@ jobs:
           cd drv
           make ARCH=arm64 KSRC="$GITHUB_WORKSPACE/ksrc" modules USER_EXTRA_CFLAGS="-w"
 
+      - name: Prepare stock-like config for btrtl (stock kernel exports neither TRACING nor DYNAMIC_DEBUG symbols)
+        run: |
+          # The author's kernel config differs from odroidgoa_defconfig: kmem_cache_alloc_trace and
+          # __dynamic_pr_debug are NOT exported by the stock image -> a defconfig-built btrtl.ko cannot load.
+          cd ksrc
+          ./scripts/config --file .config -d TRACING -d DYNAMIC_DEBUG
+          make ARCH=arm64 olddefconfig
+          grep -E '^CONFIG_(TRACING|DYNAMIC_DEBUG)=' .config && { echo "FATAL: still enabled"; exit 1; } || echo "TRACING/DYNAMIC_DEBUG off: OK"
+          make ARCH=arm64 modules_prepare KCFLAGS=-fcommon
+
       - name: Build patched btrtl.ko (upstream fix cf0d9a705d81 - fw over 32K download, RTL8723D)
         run: |
           # Stock 4.4.189 btrtl sends fragment index 0x80 for fw > 32K, which the ROM takes as
@@ -91,6 +101,9 @@ jobs:
           strings btrtl.ko | grep vermagic=
           nm btrtl.ko | grep ' C ' && { echo "FATAL: COMMON symbols"; exit 1; } || echo "COMMON: 0"
           nm btrtl.ko | grep -q ' T btrtl_setup_realtek' && echo "btrtl_setup_realtek exported: OK"
+          echo "--- imports (must match the stock module's 15 symbols) ---"
+          nm btrtl.ko | grep ' U ' | awk '{print $2}' | sort | tr '\n' ' '; echo
+          nm btrtl.ko | grep -E ' U (kmem_cache_alloc_trace|__dynamic_pr_debug)$' && { echo "FATAL: symbol not exported by the stock kernel"; exit 1; } || echo "imports OK for the stock kernel"
 
       - name: Sanity checks
         run: |
