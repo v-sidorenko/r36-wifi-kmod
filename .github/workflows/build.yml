@@ -80,12 +80,17 @@ jobs:
           # The author's kernel config differs from odroidgoa_defconfig: kmem_cache_alloc_trace and
           # __dynamic_pr_debug are NOT exported by the stock image -> a defconfig-built btrtl.ko cannot load.
           cd ksrc
-          # EVENT_TRACING (and friends) 'select TRACING', so they must go too
-          ./scripts/config --file .config -d TRACING -d EVENT_TRACING -d CONTEXT_SWITCH_TRACER \
-              -d FTRACE -d FUNCTION_TRACER -d FUNCTION_GRAPH_TRACER -d DYNAMIC_FTRACE -d FTRACE_MCOUNT_RECORD \
-              -d STACK_TRACER -d IRQSOFF_TRACER -d SCHED_TRACER -d DYNAMIC_DEBUG
+          # GATOR / BLK_DEV_IO_TRACE / TRACING_EVENTS_GPIO ... 'select' TRACING (directly or via
+          # GENERIC_TRACER / EVENT_TRACING / CONTEXT_SWITCH_TRACER), so the whole chain must go.
+          ./scripts/config --file .config -d TRACING -d GENERIC_TRACER -d EVENT_TRACING -d CONTEXT_SWITCH_TRACER \
+              -d RING_BUFFER -d NOP_TRACER -d FTRACE -d FUNCTION_TRACER -d FUNCTION_GRAPH_TRACER -d DYNAMIC_FTRACE \
+              -d FTRACE_MCOUNT_RECORD -d FTRACE_SYSCALLS -d STACK_TRACER -d IRQSOFF_TRACER -d SCHED_TRACER \
+              -d KPROBE_EVENT -d UPROBE_EVENT -d TRACING_EVENTS_GPIO -d BLK_DEV_IO_TRACE -d GATOR -d DYNAMIC_DEBUG
           make ARCH=arm64 olddefconfig
-          grep -E '^CONFIG_(TRACING|DYNAMIC_DEBUG)=' .config && { echo "FATAL: still enabled"; exit 1; } || echo "TRACING/DYNAMIC_DEBUG off: OK"
+          if grep -qE '^CONFIG_(TRACING|DYNAMIC_DEBUG)=' .config; then
+            echo "FATAL: still enabled:"; grep -E '^CONFIG_[A-Z0-9_]*(TRAC|GATOR)[A-Z0-9_]*=' .config; exit 1
+          fi
+          echo "TRACING/DYNAMIC_DEBUG off: OK"
           make ARCH=arm64 modules_prepare KCFLAGS=-fcommon
 
       - name: Build patched btrtl.ko (upstream fix cf0d9a705d81 - fw over 32K download, RTL8723D)
