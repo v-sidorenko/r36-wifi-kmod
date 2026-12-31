@@ -80,17 +80,21 @@ jobs:
           # The author's kernel config differs from odroidgoa_defconfig: kmem_cache_alloc_trace and
           # __dynamic_pr_debug are NOT exported by the stock image -> a defconfig-built btrtl.ko cannot load.
           cd ksrc
-          # GATOR / BLK_DEV_IO_TRACE / TRACING_EVENTS_GPIO ... 'select' TRACING (directly or via
-          # GENERIC_TRACER / EVENT_TRACING / CONTEXT_SWITCH_TRACER), so the whole chain must go.
+          # Stock config = defconfig with debug options OFF. Two of them change struct layouts
+          # used by btrtl: TRACING (exports) and TIMER_STATS (struct timer_list is 32 bytes bigger
+          # with it -> offsetof(hci_dev, dev) 0xbe8 instead of the stock 0xb68 -> request_firmware
+          # gets a bogus device pointer -> "spinlock bad magic" -> hard lockup).
+          # EVENT_TRACING / GATOR / BLK_DEV_IO_TRACE ... 'select' TRACING, so the whole chain goes.
           ./scripts/config --file .config -d TRACING -d GENERIC_TRACER -d EVENT_TRACING -d CONTEXT_SWITCH_TRACER \
               -d RING_BUFFER -d NOP_TRACER -d FTRACE -d FUNCTION_TRACER -d FUNCTION_GRAPH_TRACER -d DYNAMIC_FTRACE \
               -d FTRACE_MCOUNT_RECORD -d FTRACE_SYSCALLS -d STACK_TRACER -d IRQSOFF_TRACER -d SCHED_TRACER \
-              -d KPROBE_EVENT -d UPROBE_EVENT -d TRACING_EVENTS_GPIO -d BLK_DEV_IO_TRACE -d GATOR -d DYNAMIC_DEBUG
+              -d KPROBE_EVENT -d UPROBE_EVENT -d TRACING_EVENTS_GPIO -d BLK_DEV_IO_TRACE -d GATOR -d DYNAMIC_DEBUG \
+              -d TIMER_STATS
           make ARCH=arm64 olddefconfig
-          if grep -qE '^CONFIG_(TRACING|DYNAMIC_DEBUG)=' .config; then
-            echo "FATAL: still enabled:"; grep -E '^CONFIG_[A-Z0-9_]*(TRAC|GATOR)[A-Z0-9_]*=' .config; exit 1
+          if grep -qE '^CONFIG_(TRACING|DYNAMIC_DEBUG|TIMER_STATS)=' .config; then
+            echo "FATAL: still enabled:"; grep -E '^CONFIG_(TRACING|DYNAMIC_DEBUG|TIMER_STATS)=' .config; exit 1
           fi
-          echo "TRACING/DYNAMIC_DEBUG off: OK"
+          echo "TRACING/DYNAMIC_DEBUG/TIMER_STATS off: OK"
           make ARCH=arm64 modules_prepare KCFLAGS=-fcommon
 
       - name: Build patched btrtl.ko (upstream fix cf0d9a705d81 - fw over 32K download, RTL8723D)
@@ -104,11 +108,19 @@ jobs:
           sed -i 's/^\([[:space:]]*\)dl_cmd->index = i;/\1if (i > 0x7f)\n\1\tdl_cmd->index = (i \& 0x7f) + 1;\n\1else\n\1\tdl_cmd->index = i;\n/' btrtl.c
           echo "--- patched fragment ---"
           grep -n -A6 'if (i > 0x7f)' btrtl.c || { echo "FATAL: btrtl patch did not apply"; exit 1; }
+          # Compile-time guard: struct hci_dev must have the STOCK kernel layout, otherwise
+          # request_firmware(&hdev->dev) dereferences foreign memory (hard lockup on the console).
+          # Reference values were read from the stock author-built btrtl.ko (hci_dev name 0x50, dev 0xb68).
+          sed -i 's|^static int rtl_load_file(struct hci_dev \*hdev|typedef char r36_assert_hdev_name[(offsetof(struct hci_dev, name) == 0x50) ? 1 : -1];\ntypedef char r36_assert_hdev_dev[(offsetof(struct hci_dev, dev) == 0xb68) ? 1 : -1];\nstatic int rtl_load_file(struct hci_dev *hdev|' btrtl.c
+          grep -n 'r36_assert' btrtl.c || { echo "FATAL: layout assertion not inserted"; exit 1; }
           make -C "$GITHUB_WORKSPACE/ksrc" ARCH=arm64 M="$PWD" modules
           ls -la btrtl.ko
           strings btrtl.ko | grep vermagic=
           nm btrtl.ko | grep ' C ' && { echo "FATAL: COMMON symbols"; exit 1; } || echo "COMMON: 0"
           nm btrtl.ko | grep -q ' T btrtl_setup_realtek' && echo "btrtl_setup_realtek exported: OK"
+          echo "--- &hdev->dev offset used by rtl_load_file (stock module uses #0xb68) ---"
+          objdump -d btrtl.ko | awk '/<rtl_load_file>:/,/<rtl_load_file\+\w+>/' | grep -E 'add\s+x2,' | head -3
+          objdump -d btrtl.ko | awk '/<rtl_load_file>:/,/ret/' | grep -q '#0xb68' && echo "hci_dev->dev = 0xb68: OK" || { echo "FATAL: hci_dev layout != stock"; exit 1; }
           echo "--- imports (must match the stock module's 15 symbols) ---"
           nm btrtl.ko | grep ' U ' | awk '{print $2}' | sort | tr '\n' ' '; echo
           nm btrtl.ko | grep -E ' U (kmem_cache_alloc_trace|__dynamic_pr_debug)$' && { echo "FATAL: symbol not exported by the stock kernel"; exit 1; } || echo "imports OK for the stock kernel"
