@@ -105,14 +105,13 @@ jobs:
           cp ksrc/drivers/bluetooth/btrtl.c ksrc/drivers/bluetooth/btrtl.h btdrv/
           cd btdrv
           printf 'obj-m += btrtl.o\nccflags-y += -w\n' > Makefile
-          sed -i 's/^\([[:space:]]*\)dl_cmd->index = i;/\1if (i > 0x7f)\n\1\tdl_cmd->index = (i \& 0x7f) + 1;\n\1else\n\1\tdl_cmd->index = i;\n/' btrtl.c
-          echo "--- patched fragment ---"
-          grep -n -A6 'if (i > 0x7f)' btrtl.c || { echo "FATAL: btrtl patch did not apply"; exit 1; }
-          # Compile-time guard: struct hci_dev must have the STOCK kernel layout, otherwise
-          # request_firmware(&hdev->dev) dereferences foreign memory (hard lockup on the console).
-          # Reference values were read from the stock author-built btrtl.ko (hci_dev name 0x50, dev 0xb68).
-          sed -i 's|^static int rtl_load_file(struct hci_dev \*hdev|typedef char r36_assert_hdev_name[(offsetof(struct hci_dev, name) == 0x50) ? 1 : -1];\ntypedef char r36_assert_hdev_dev[(offsetof(struct hci_dev, dev) == 0xb68) ? 1 : -1];\nstatic int rtl_load_file(struct hci_dev *hdev|' btrtl.c
-          grep -n 'r36_assert' btrtl.c || { echo "FATAL: layout assertion not inserted"; exit 1; }
+          # All source changes live in patch_btrtl.py (exact, asserted replacements):
+          #  - upstream fix cf0d9a705d81 (fragment index for fw > 32K)
+          #  - accept the chip when its patch is already running (lmp_subver 0x96f1 after USB re-enum)
+          #  - compile-time assertions on the stock struct hci_dev layout
+          curl -fsSL https://raw.githubusercontent.com/v-sidorenko/r36-wifi-kmod/master/patch_btrtl.py -o patch_btrtl.py
+          python3 patch_btrtl.py btrtl.c
+          grep -c '0x96f1' btrtl.c
           make -C "$GITHUB_WORKSPACE/ksrc" ARCH=arm64 M="$PWD" modules
           ls -la btrtl.ko
           strings btrtl.ko | grep vermagic=
